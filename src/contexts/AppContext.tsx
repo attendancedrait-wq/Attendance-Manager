@@ -1,10 +1,8 @@
-import React, { createContext, useContext, useState, useCallback } from "react";
-import {
-  Student, Role, ClassStatus, AttendanceRecord,
-  students as mockStudents,
-  initialClassStatuses,
-  initialAttendance,
-} from "@/data/mock";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { Student, Role, ClassStatus, AttendanceRecord } from "@/data/mock";
+import { useQuery, useMutation } from "convex/react";
+import { api } from "../../convex/_generated/api";
+import { Id } from "../../convex/_generated/dataModel";
 
 interface AuthState {
   user: Student | null;
@@ -13,14 +11,14 @@ interface AuthState {
 
 interface AppContextType {
   auth: AuthState;
-  login: (usn: string, password: string) => boolean;
+  login: (usn: string, password: string) => Promise<boolean>;
   adminLogin: (username: string, password: string) => boolean;
-  register: (student: Omit<Student, "role">) => boolean;
+  register: (student: Omit<Student, "role">) => Promise<boolean>;
   logout: () => void;
   students: Student[];
   classStatuses: ClassStatus[];
   attendance: AttendanceRecord[];
-  assignCR: (usn: string) => boolean;
+  assignCR: (usn: string) => Promise<boolean>;
   removeCR: (usn: string) => void;
   updateClassStatus: (status: ClassStatus) => void;
   markAttendance: (record: AttendanceRecord) => void;
@@ -37,15 +35,46 @@ export const useApp = () => {
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [auth, setAuth] = useState<AuthState>({ user: null, isAdmin: false });
-  const [studentList, setStudentList] = useState<Student[]>(mockStudents);
-  const [classStatuses, setClassStatuses] = useState<ClassStatus[]>(initialClassStatuses);
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>(initialAttendance);
 
-  const login = useCallback((usn: string, password: string) => {
-    const found = studentList.find(s => s.usn === usn && s.password === password);
-    if (found) { setAuth({ user: found, isAdmin: false }); return true; }
+  // Convex Queries
+  const convexStudents = useQuery(api.students.getStudents);
+  const convexClasses = useQuery(api.main.getClasses);
+  const convexClassStatuses = useQuery(api.main.getClassStatuses);
+  const convexAttendance = useQuery(api.main.getAttendance);
+
+  // Convex Mutations
+  const registerMutation = useMutation(api.students.register);
+  const loginMutation = useMutation(api.students.login);
+  const updateRoleMutation = useMutation(api.students.updateRole);
+  const updateClassStatusMutation = useMutation(api.main.updateClassStatus);
+  const markAttendanceMutation = useMutation(api.main.markAttendance);
+
+  // Derived State (Mapping Convex Types to App Types if needed)
+  const students = (convexStudents as Student[]) || [];
+  const classStatuses = (convexClassStatuses as any[] || []).map(cs => ({
+    classId: cs.classId,
+    date: cs.date,
+    status: cs.status, // "normal" | "cancelled" | "swapped" | "delayed"
+    swappedTo: cs.swappedTo,
+    delayedTime: cs.delayedTime,
+  })) as ClassStatus[];
+
+  const attendance = (convexAttendance as any[] || []).map(a => ({
+    usn: a.usn,
+    classId: a.classId,
+    date: a.date,
+    present: a.present
+  })) as AttendanceRecord[];
+
+  const login = useCallback(async (usn: string, password: string) => {
+    // Check locally first for simple admin check or rely on server
+    const user = await loginMutation({ usn, password });
+    if (user) {
+      setAuth({ user: user as Student, isAdmin: false });
+      return true;
+    }
     return false;
-  }, [studentList]);
+  }, [loginMutation]);
 
   const adminLogin = useCallback((username: string, password: string) => {
     if (username === "admin" && password === "admin123") {
@@ -55,52 +84,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return false;
   }, []);
 
-  const register = useCallback((student: Omit<Student, "role">) => {
-    if (studentList.find(s => s.usn === student.usn)) return false;
-    const newStudent: Student = { ...student, role: "student" };
-    setStudentList(prev => [...prev, newStudent]);
-    return true;
-  }, [studentList]);
+  const register = useCallback(async (student: Omit<Student, "role">) => {
+    const result = await registerMutation(student);
+    return !!result;
+  }, [registerMutation]);
 
   const logout = useCallback(() => setAuth({ user: null, isAdmin: false }), []);
 
   const getCRsForSection = useCallback((section: string) =>
-    studentList.filter(s => s.section === section && s.role === "cr"),
-  [studentList]);
+    students.filter(s => s.section === section && s.role === "cr"),
+    [students]);
 
-  const assignCR = useCallback((usn: string) => {
-    const student = studentList.find(s => s.usn === usn);
+  const assignCR = useCallback(async (usn: string) => {
+    const student = students.find(s => s.usn === usn);
     if (!student) return false;
-    const crs = studentList.filter(s => s.section === student.section && s.role === "cr");
+    const crs = students.filter(s => s.section === student.section && s.role === "cr");
     if (crs.length >= 2) return false;
-    setStudentList(prev => prev.map(s => s.usn === usn ? { ...s, role: "cr" as Role } : s));
-    return true;
-  }, [studentList]);
 
-  const removeCR = useCallback((usn: string) => {
-    setStudentList(prev => prev.map(s => s.usn === usn ? { ...s, role: "student" as Role } : s));
-  }, []);
+    await updateRoleMutation({ usn, role: "cr" });
+    return true;
+  }, [students, updateRoleMutation]);
+
+  const removeCR = useCallback(async (usn: string) => {
+    await updateRoleMutation({ usn, role: "student" });
+  }, [updateRoleMutation]);
 
   const updateClassStatus = useCallback((status: ClassStatus) => {
-    setClassStatuses(prev => {
-      const idx = prev.findIndex(s => s.classId === status.classId && s.date === status.date);
-      if (idx >= 0) { const n = [...prev]; n[idx] = status; return n; }
-      return [...prev, status];
+    // Need to map frontend ClassStatus to backend args. 
+    // This is tricky because frontend ClassStatus.classId is currently a string like "cls1" locally, 
+    // but in Convex it should be a Record ID.
+    // For now assuming we are passing the ID string which might need casting.
+    updateClassStatusMutation({
+      classId: status.classId as Id<"classes">,
+      date: status.date,
+      status: status.status,
+      swappedTo: status.swappedTo,
+      delayedTime: status.delayedTime
     });
-  }, []);
+  }, [updateClassStatusMutation]);
 
   const markAttendance = useCallback((record: AttendanceRecord) => {
-    setAttendance(prev => {
-      const idx = prev.findIndex(r => r.usn === record.usn && r.classId === record.classId && r.date === record.date);
-      if (idx >= 0) { const n = [...prev]; n[idx] = record; return n; }
-      return [...prev, record];
+    markAttendanceMutation({
+      usn: record.usn,
+      classId: record.classId as Id<"classes">,
+      date: record.date,
+      present: record.present
     });
-  }, []);
+  }, [markAttendanceMutation]);
 
   return (
     <AppContext.Provider value={{
       auth, login, adminLogin, register, logout,
-      students: studentList, classStatuses, attendance,
+      students, classStatuses, attendance,
       assignCR, removeCR, updateClassStatus, markAttendance, getCRsForSection,
     }}>
       {children}
