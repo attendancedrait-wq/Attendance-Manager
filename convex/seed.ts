@@ -4,8 +4,8 @@ import { v } from "convex/values";
 export const seed = mutation({
     args: {},
     handler: async (ctx) => {
-        // Seed Students
-        const students = [
+        // Seed Users
+        const users = [
             { usn: "1RV21CS001", name: "Aarav Sharma", branch: "CSE", section: "A", phone: "9876543210", password: "pass123", role: "student" },
             { usn: "1RV21CS002", name: "Priya Patel", branch: "CSE", section: "A", phone: "9876543211", password: "pass123", role: "cr" },
             { usn: "1RV21CS003", name: "Rahul Kumar", branch: "CSE", section: "A", phone: "9876543212", password: "pass123", role: "cr" },
@@ -16,9 +16,9 @@ export const seed = mutation({
             { usn: "1RV21EC002", name: "Meera Iyer", branch: "ECE", section: "A", phone: "9876543217", password: "pass123", role: "cr" },
         ];
 
-        for (const s of students) {
-            const existing = await ctx.db.query("students").withIndex("by_usn", q => q.eq("usn", s.usn)).first();
-            if (!existing) await ctx.db.insert("students", s);
+        for (const u of users) {
+            const existing = await ctx.db.query("users").withIndex("by_usn", q => q.eq("usn", u.usn)).first();
+            if (!existing) await ctx.db.insert("users", u);
         }
 
         // Seed Classes

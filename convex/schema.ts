@@ -2,7 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 export default defineSchema({
-  students: defineTable({
+  users: defineTable({
     usn: v.string(),
     name: v.string(),
     branch: v.string(), // "CSE", "ECE", etc.

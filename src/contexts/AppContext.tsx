@@ -37,15 +37,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auth, setAuth] = useState<AuthState>({ user: null, isAdmin: false });
 
   // Convex Queries
-  const convexStudents = useQuery(api.students.getStudents);
+  const convexStudents = useQuery(api.users.getUsers);
   const convexClasses = useQuery(api.main.getClasses);
   const convexClassStatuses = useQuery(api.main.getClassStatuses);
   const convexAttendance = useQuery(api.main.getAttendance);
 
   // Convex Mutations
-  const registerMutation = useMutation(api.students.register);
-  const loginMutation = useMutation(api.students.login);
-  const updateRoleMutation = useMutation(api.students.updateRole);
+  const registerMutation = useMutation(api.users.register);
+  const loginMutation = useMutation(api.users.login);
+  const updateRoleMutation = useMutation(api.users.updateRole);
   const updateClassStatusMutation = useMutation(api.main.updateClassStatus);
   const markAttendanceMutation = useMutation(api.main.markAttendance);
 
